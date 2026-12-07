@@ -7,7 +7,7 @@ import {
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
-import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, View } from "react-native";
 
 import { AnimatedSplashOverlay } from "../components/animated-icon";
 import { AuthProvider, useAuth } from "../context/AuthContext";
@@ -68,13 +68,21 @@ export default function RootLayout() {
   return (
     <AuthProvider>
       <ThemeProvider>
-        <RootNavigator />
+        <View style={[styles.app, Platform.OS === "web" && styles.webApp]}>
+          <RootNavigator />
+        </View>
       </ThemeProvider>
     </AuthProvider>
   );
 }
 
 const styles = StyleSheet.create({
+  app: { flex: 1 },
+  webApp: {
+    width: "100%",
+    maxWidth: 420,
+    alignSelf: "center",
+  },
   loading: {
     flex: 1,
     justifyContent: "center",
