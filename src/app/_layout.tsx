@@ -1,25 +1,33 @@
-import { Stack } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
-import * as SplashScreen from 'expo-splash-screen';
-import { useEffect } from 'react';
-import { View, ActivityIndicator, StyleSheet } from 'react-native';
+import {
+  DarkTheme,
+  DefaultTheme,
+  Stack,
+  ThemeProvider as NavigationThemeProvider,
+} from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import { useEffect } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 
-import { AuthProvider, useAuth } from '@/context/AuthContext';
-import { ThemeProvider, useTheme } from '@/context/ThemeContext';
+import { AnimatedSplashOverlay } from "../components/animated-icon";
+import { AuthProvider, useAuth } from "../context/AuthContext";
+import { ThemeProvider, useTheme } from "../context/ThemeContext";
 
 SplashScreen.preventAutoHideAsync();
 
 function RootNavigator() {
-  const { session, loading } = useAuth();
-  const { colors, isDark } = useTheme();
+  const { session, loading: authLoading } = useAuth();
+  const { theme, colors, isDark, loading: themeLoading } = useTheme();
+
+  const isLoading = authLoading || themeLoading;
 
   useEffect(() => {
-    if (!loading) {
+    if (!isLoading) {
       SplashScreen.hideAsync();
     }
-  }, [loading]);
+  }, [isLoading]);
 
-  if (loading) {
+  if (isLoading) {
     return (
       <View style={[styles.loading, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -28,8 +36,9 @@ function RootNavigator() {
   }
 
   return (
-    <>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
+    <NavigationThemeProvider value={theme === "dark" ? DarkTheme : DefaultTheme}>
+      <StatusBar style={isDark ? "light" : "dark"} />
+      <AnimatedSplashOverlay />
       <Stack screenOptions={{ headerShown: false }}>
         <Stack.Protected guard={!session}>
           <Stack.Screen name="sign-in" options={{ headerShown: false }} />
@@ -42,8 +51,8 @@ function RootNavigator() {
             name="task/[id]"
             options={{
               headerShown: true,
-              title: 'Task Detail',
-              headerBackTitle: 'Back',
+              title: "Task Detail",
+              headerBackTitle: "Back",
               headerStyle: { backgroundColor: colors.card },
               headerTintColor: colors.text,
               headerTitleStyle: { color: colors.text },
@@ -51,7 +60,7 @@ function RootNavigator() {
           />
         </Stack.Protected>
       </Stack>
-    </>
+    </NavigationThemeProvider>
   );
 }
 
@@ -68,7 +77,7 @@ export default function RootLayout() {
 const styles = StyleSheet.create({
   loading: {
     flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
 });
