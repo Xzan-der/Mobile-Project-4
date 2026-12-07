@@ -1,55 +1,67 @@
+import { useEffect, useState } from 'react';
 import { useLocalSearchParams, router, Stack } from 'expo-router';
-import { View, Text, Pressable, StyleSheet, ScrollView, Alert } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ScrollView, Alert, ActivityIndicator } from 'react-native';
 import { useTheme } from '@/context/ThemeContext';
 
 
-const MOCK_TASKS: Record<
-  string,
-  {
-    id: string;
-    title: string;
-    description: string;
-    priority: 'Low' | 'Medium' | 'High';
-    status: 'Pending' | 'In Progress' | 'Completed';
-    due_date: string | null;
-  }
-> = {
-  '1': {
-    id: '1',
-    title: 'Complete Programming Assignment',
-    description:
-      'Finish the React Native lab and submit on D2L. Include screenshots of the working screens and a short reflection.',
-    priority: 'High',
-    status: 'Pending',
-    due_date: '2026-12-08T23:59:00Z',
-  },
-  '2': {
-    id: '2',
-    title: 'Study for Database Quiz',
-    description: 'Review normalization and SQL joins. Practice the sample questions on the course site.',
-    priority: 'Medium',
-    status: 'In Progress',
-    due_date: '2026-12-10T09:00:00Z',
-  },
-  '3': {
-    id: '3',
-    title: 'Read Chapter 5',
-    description: 'Mobile app design patterns. Focus on navigation and state management sections.',
-    priority: 'Low',
-    status: 'Pending',
-    due_date: null,
-  },
+import { supabase } from '@/lib/supabase';
+
+type Task = {
+  id: string;
+  title: string;
+  description: string;
+  priority: 'Low' | 'Medium' | 'High';
+  status: 'Pending' | 'In Progress' | 'Completed';
+  due_date: string | null;
 };
 
 export default function TaskDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { colors } = useTheme();
-  const task = id ? MOCK_TASKS[id] : null;
+  const [task, setTask] = useState<Task | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [saving, setSaving] = useState(false);
 
-  if (!task) {
+  useEffect(() => {
+    const controller = new AbortController();
+    setLoading(true);
+    setLoadError(false);
+
+    async function loadTask() {
+      try {
+        if (!id) return;
+        const { data, error } = await supabase
+          .from('tasks')
+          .select('id,title,description,priority,status,due_date')
+          .eq('id', id)
+          .abortSignal(controller.signal)
+          .maybeSingle();
+        if (error) throw error;
+        if (!controller.signal.aborted) setTask(data);
+      } catch {
+        if (!controller.signal.aborted) setLoadError(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    void loadTask();
+    return () => controller.abort();
+  }, [id]);
+
+  if (loading) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
-        <Text style={{ color: colors.text }}>Task not found</Text>
+        <ActivityIndicator color={colors.primary} />
+      </View>
+    );
+  }
+
+  if (!task || loadError) {
+    return (
+      <View style={[styles.center, { backgroundColor: colors.background }]}>
+        <Text style={{ color: colors.text }}>{loadError ? 'Could not load task' : 'Task not found'}</Text>
         <Pressable onPress={() => router.back()} style={{ marginTop: 16 }}>
           <Text style={{ color: colors.primary }}>Go back</Text>
         </Pressable>
@@ -58,20 +70,33 @@ export default function TaskDetailScreen() {
   }
 
   const due = task.due_date
- ? new Date(task.due_date).toLocaleString(undefined, {
+ ? new Date(task.due_date + 'T12:00:00').toLocaleDateString(undefined, {
         weekday: 'short',
         month: 'short',
         day: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
       }) : 'No due date';
 
   const markComplete = () => {
-    Alert.alert('Mark Complete', 'This will mark the task as completed (mock for now).', [
+    Alert.alert('Mark Complete', 'Mark this task as completed?', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Complete', onPress: () => { Alert.alert('Done', 'Task marked complete.', [
-            { text: 'OK', onPress: () => router.back() },
-          ]);
+      {
+        text: 'Complete',
+        onPress: async () => {
+          setSaving(true);
+          try {
+            const { error } = await supabase
+              .from('tasks')
+              .update({ status: 'Completed' })
+              .eq('id', task.id)
+              .select('id')
+              .single();
+            if (error) throw error;
+            setTask({ ...task, status: 'Completed' });
+          } catch {
+            Alert.alert('Could not update task', 'Please try again.');
+          } finally {
+            setSaving(false);
+          }
         },
       },
     ]);
@@ -106,6 +131,7 @@ export default function TaskDetailScreen() {
               styles.completeBtn,
               { backgroundColor: colors.success, opacity: pressed ? 0.8 : 1 },
             ]}
+            disabled={saving}
             onPress={markComplete}>
             <Text style={styles.completeText}>Mark Complete</Text>
           </Pressable>
