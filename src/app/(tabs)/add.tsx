@@ -5,13 +5,12 @@ import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/context/ThemeContext';
-import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/lib/supabase';
 
 type Priority = 'Low' | 'Medium' | 'High';
 
 export default function AddTaskScreen() {
   const { colors } = useTheme();
-  const { session } = useAuth();
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [priority, setPriority] = useState<Priority>('Medium');
@@ -72,10 +71,22 @@ export default function AddTaskScreen() {
       return;
     }
     setSubmitting(true);
-    // Mock save — real Supabase + Storage upload will be done by other members
-    await new Promise((r) => setTimeout(r, 600));
-    setSubmitting(false);
-    Alert.alert('Saved', photoUri ? 'Task saved with photo.' : 'Task saved (no photo).', [
+    try {
+      const { error } = await supabase.from('tasks').insert({
+        title: title.trim(),
+        description: description.trim(),
+        priority,
+        due_date: dueDate.trim() || null,
+      });
+      if (error) throw error;
+    } catch {
+      Alert.alert('Could not save task', 'Check your connection and enter a valid date in YYYY-MM-DD format.');
+      return;
+    } finally {
+      setSubmitting(false);
+    }
+
+    Alert.alert('Saved', photoUri ? 'Task saved. The photo preview was not uploaded.' : 'Task saved.', [
       {
         text: 'OK',
         onPress: () => {

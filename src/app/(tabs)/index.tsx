@@ -1,10 +1,11 @@
 import { useCallback, useState } from 'react';
-import { View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator, RefreshControl, } from 'react-native';
+import { Alert, View, Text, FlatList, Pressable, StyleSheet, ActivityIndicator, RefreshControl, } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useTheme } from '@/context/ThemeContext';
 import { useAuth } from '@/context/AuthContext';
+import { supabase } from '@/lib/supabase';
 
 
 type Task = {
@@ -15,33 +16,6 @@ type Task = {
   status: 'Pending' | 'In Progress' | 'Completed';
   due_date: string | null;
 };
-
-const MOCK_TASKS: Task[] = [
-  {
-    id: '1',
-    title: 'Complete Programming Assignment',
-    description: 'Finish the React Native lab and submit on D2L.',
-    priority: 'High',
-    status: 'Pending',
-    due_date: '2026-12-08T23:59:00Z',
-  },
-  {
-    id: '2',
-    title: 'Study for Database Quiz',
-    description: 'Review normalization and SQL joins.',
-    priority: 'Medium',
-    status: 'In Progress',
-    due_date: '2026-12-10T09:00:00Z',
-  },
-  {
-    id: '3',
-    title: 'Read Chapter 5',
-    description: 'Mobile app design patterns.',
-    priority: 'Low',
-    status: 'Pending',
-    due_date: null,
-  },
-];
 
 function PriorityBadge({ priority }: { priority: Task['priority'] }) {
   const { colors } = useTheme();
@@ -57,7 +31,7 @@ function PriorityBadge({ priority }: { priority: Task['priority'] }) {
 function TaskCard({ task }: { task: Task }) {
   const { colors } = useTheme();
   const due = task.due_date
-    ? new Date(task.due_date).toLocaleDateString(undefined, {
+    ? new Date(task.due_date + 'T12:00:00').toLocaleDateString(undefined, {
         month: 'short',
         day: 'numeric',
         year: 'numeric',
@@ -95,17 +69,20 @@ export default function TaskListScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const loadTasks = useCallback(async () => {
-    // Simulate fetch — Member 2/3 will wire Supabase
-    await new Promise((r) => setTimeout(r, 400));
-    setTasks(
-      [...MOCK_TASKS].sort((a, b) => {
-        if (!a.due_date) return 1;
-        if (!b.due_date) return -1;
-        return new Date(a.due_date).getTime() - new Date(b.due_date).getTime();
-      })
-    );
-    setLoading(false);
-    setRefreshing(false);
+    try {
+      const { data, error } = await supabase
+        .from('tasks')
+        .select('id,title,description,priority,status,due_date')
+        .order('due_date', { ascending: true, nullsFirst: false })
+        .order('created_at', { ascending: false });
+      if (error) throw error;
+      setTasks(data ?? []);
+    } catch {
+      Alert.alert('Could not load tasks', 'Pull down to try again.');
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
   useFocusEffect(
