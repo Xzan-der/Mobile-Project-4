@@ -37,8 +37,8 @@ export const Colors = {
 
 type ThemeContextType = {
   theme: ThemeMode;
-  setTheme: (mode: ThemeMode) => void;
-  colors: typeof Colors.light;
+  setTheme: (mode: ThemeMode) => Promise<void>;
+  colors: (typeof Colors)[ThemeMode];
   isDark: boolean;
 };
 
@@ -69,8 +69,8 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   }, [systemScheme]);
 
   const setTheme = async (mode: ThemeMode) => {
-    setThemeState(mode);
     await AsyncStorage.setItem(THEME_KEY, mode);
+    setThemeState(mode);
   };
 
   const colors = Colors[theme];
