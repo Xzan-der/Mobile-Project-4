@@ -1,12 +1,51 @@
-import { View, Text, Pressable, StyleSheet, Alert } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { ScrollView, View, Text, Pressable, StyleSheet, Alert, Switch } from 'react-native';
 
 import { useAuth } from '@/context/AuthContext';
-import { useTheme, ThemeMode } from '@/context/ThemeContext';
+import { useTheme } from '@/context/ThemeContext';
+
+import { settingsSchema, type SettingsForm } from '@/schemas/settingsSchema';
+
+const NOTIFICATIONS_KEY = 'task-manager:notifications';
 
 export default function SettingsScreen() {
   const { session, signOut } = useAuth();
   const { theme, setTheme, colors } = useTheme();
+
+  const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const { watch, setValue, reset, handleSubmit, formState: { errors, isSubmitting } } =
+    useForm<SettingsForm>({
+      resolver: zodResolver(settingsSchema),
+      defaultValues: { theme, notificationsEnabled: false },
+    });
+
+  useEffect(() => {
+    let active = true;
+    AsyncStorage.getItem(NOTIFICATIONS_KEY)
+      .then((saved) => {
+        if (active) reset({ theme, notificationsEnabled: saved === 'true' });
+      })
+      .catch(() => {
+        if (active) Alert.alert('Could not load saved preferences');
+      })
+      .finally(() => {
+        if (active) setPreferencesLoaded(true);
+      });
+    return () => { active = false; };
+  }, [reset, theme]);
+
+  const savePreferences = async (values: SettingsForm) => {
+    try {
+      await AsyncStorage.setItem(NOTIFICATIONS_KEY, String(values.notificationsEnabled));
+      await setTheme(values.theme);
+      Alert.alert('Settings saved');
+    } catch {
+      Alert.alert('Could not save settings', 'Please try again.');
+    }
+  };
 
   const handleSignOut = () => {
     Alert.alert('Sign Out', 'Are you sure you want to sign out?', [
@@ -22,12 +61,8 @@ export default function SettingsScreen() {
     ]);
   };
 
-  const toggleTheme = (mode: ThemeMode) => {
-    setTheme(mode);
-  };
-
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <ScrollView style={{ backgroundColor: colors.background }} contentContainerStyle={styles.container}>
       <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>Account</Text>
         <Text style={[styles.email, { color: colors.textSecondary }]}>
@@ -42,14 +77,14 @@ export default function SettingsScreen() {
             style={[
               styles.themeChip,
               {
-                backgroundColor: theme === 'light' ? colors.primary : colors.background,
+                backgroundColor: watch('theme') === 'light' ? colors.primary : colors.background,
                 borderColor: colors.border,
               },
             ]}
-            onPress={() => toggleTheme('light')}>
+            onPress={() => setValue('theme', 'light')}>
             <Text
               style={{
-                color: theme === 'light' ? colors.primaryText : colors.text,
+                color: watch('theme') === 'light' ? colors.primaryText : colors.text,
                 fontWeight: '600',
               }}>
               Light
@@ -59,14 +94,14 @@ export default function SettingsScreen() {
             style={[
               styles.themeChip,
               {
-                backgroundColor: theme === 'dark' ? colors.primary : colors.background,
+                backgroundColor: watch('theme') === 'dark' ? colors.primary : colors.background,
                 borderColor: colors.border,
               },
             ]}
-            onPress={() => toggleTheme('dark')}>
+            onPress={() => setValue('theme', 'dark')}>
             <Text
               style={{
-                color: theme === 'dark' ? colors.primaryText : colors.text,
+                color: watch('theme') === 'dark' ? colors.primaryText : colors.text,
                 fontWeight: '600',
               }}>
               Dark
@@ -74,6 +109,25 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
       </View>
+
+      <View style={[styles.card, { backgroundColor: colors.card, borderColor: colors.border }]}>
+        <Text style={[styles.sectionTitle, { color: colors.text }]}>Notification preference</Text>
+        <Switch
+          accessibilityLabel="Notification preference"
+          disabled={!preferencesLoaded || isSubmitting}
+          value={watch('notificationsEnabled')}
+          onValueChange={(value) => setValue('notificationsEnabled', value)}
+        />
+      </View>
+      {Object.values(errors).map((error, index) => (
+        <Text key={index} style={{ color: colors.danger }}>{error.message}</Text>
+      ))}
+      <Pressable
+        disabled={!preferencesLoaded || isSubmitting}
+        style={[styles.signOutButton, { borderColor: colors.primary }]}
+        onPress={() => void handleSubmit(savePreferences)()}>
+        <Text style={{ color: colors.primary }}>Save Settings</Text>
+      </Pressable>
 
       <Pressable
         style={({ pressed }) => [
@@ -86,13 +140,12 @@ export default function SettingsScreen() {
         onPress={handleSignOut}>
         <Text style={{ color: colors.danger, fontWeight: '600', fontSize: 16 }}>Sign Out</Text>
       </Pressable>
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
     padding: 20,
   },
   card: {

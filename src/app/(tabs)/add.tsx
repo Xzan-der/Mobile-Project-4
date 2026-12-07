@@ -1,5 +1,7 @@
 import { useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Image, Alert, ActivityIndicator, Platform, Linking, } from 'react-native';
+import { useForm } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import { View, Text, TextInput, Pressable, StyleSheet, ScrollView, Image, Alert, ActivityIndicator, Platform, Linking, Switch, } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -7,17 +9,17 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTheme } from '@/context/ThemeContext';
 import { supabase } from '@/lib/supabase';
 
-type Priority = 'Low' | 'Medium' | 'High';
+import { taskSchema, type TaskForm } from '@/schemas/taskSchema';
 
 export default function AddTaskScreen() {
   const { colors } = useTheme();
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [priority, setPriority] = useState<Priority>('Medium');
-  const [dueDate, setDueDate] = useState(''); // simple text for demo
+  const { watch, setValue, handleSubmit, reset, formState: { errors, isSubmitting: submitting } } =
+    useForm<TaskForm>({
+      resolver: zodResolver(taskSchema),
+      defaultValues: { title: '', description: '', priority: 'Medium', dueDate: '', reminderEnabled: false },
+    });
   const [photoUri, setPhotoUri] = useState<string | null>(null);
   const [cameraDenied, setCameraDenied] = useState(false);
-  const [submitting, setSubmitting] = useState(false);
 
   const requestAndTakePhoto = async () => {
     // Request camera permission
@@ -65,25 +67,19 @@ export default function AddTaskScreen() {
     setPhotoUri(null);
   };
 
-  const handleSave = async () => {
-    if (!title.trim()) {
-      Alert.alert('Missing title', 'Please enter a task title.');
-      return;
-    }
-    setSubmitting(true);
+  const handleSave = async ({ title, description, priority, dueDate, reminderEnabled }: TaskForm) => {
     try {
       const { error } = await supabase.from('tasks').insert({
         title: title.trim(),
-        description: description.trim(),
+        description: description?.trim() ?? '',
         priority,
-        due_date: dueDate.trim() || null,
+        due_date: dueDate || null,
+        reminder_enabled: reminderEnabled,
       });
       if (error) throw error;
     } catch {
-      Alert.alert('Could not save task', 'Check your connection and enter a valid date in YYYY-MM-DD format.');
+      Alert.alert('Could not save task', 'Check your connection and sign-in, then try again.');
       return;
-    } finally {
-      setSubmitting(false);
     }
 
     Alert.alert('Saved', photoUri ? 'Task saved. The photo preview was not uploaded.' : 'Task saved.', [
@@ -91,10 +87,7 @@ export default function AddTaskScreen() {
         text: 'OK',
         onPress: () => {
           // Reset form and go to list
-          setTitle('');
-          setDescription('');
-          setPriority('Medium');
-          setDueDate('');
+          reset();
           setPhotoUri(null);
           setCameraDenied(false);
           router.replace('/(tabs)');
@@ -116,9 +109,10 @@ export default function AddTaskScreen() {
         ]}
         placeholder="e.g. Complete Programming Assignment"
         placeholderTextColor={colors.textSecondary}
-        value={title}
-        onChangeText={setTitle}
+        value={watch('title')}
+        onChangeText={(value) => setValue('title', value, { shouldValidate: !!errors.title })}
       />
+      {errors.title?.message && <Text style={{ color: colors.danger }}>{errors.title.message}</Text>}
 
       <Text style={[styles.label, { color: colors.text }]}>Description</Text>
       <TextInput
@@ -129,11 +123,12 @@ export default function AddTaskScreen() {
         ]}
         placeholder="Optional notes or instructions"
         placeholderTextColor={colors.textSecondary}
-        value={description}
-        onChangeText={setDescription}
+        value={watch('description')}
+        onChangeText={(value) => setValue('description', value, { shouldValidate: !!errors.description })}
         multiline
         numberOfLines={3}
       />
+      {errors.description?.message && <Text style={{ color: colors.danger }}>{errors.description.message}</Text>}
 
       <Text style={[styles.label, { color: colors.text }]}>Due date</Text>
       <TextInput
@@ -143,26 +138,27 @@ export default function AddTaskScreen() {
         ]}
         placeholder="YYYY-MM-DD (optional)"
         placeholderTextColor={colors.textSecondary}
-        value={dueDate}
-        onChangeText={setDueDate}
+        value={watch('dueDate')}
+        onChangeText={(value) => setValue('dueDate', value, { shouldValidate: !!errors.dueDate })}
       />
+      {errors.dueDate?.message && <Text style={{ color: colors.danger }}>{errors.dueDate.message}</Text>}
 
       <Text style={[styles.label, { color: colors.text }]}>Priority</Text>
       <View style={styles.priorityRow}>
-        {(['Low', 'Medium', 'High'] as Priority[]).map((p) => (
+        {(['Low', 'Medium', 'High'] as const).map((p) => (
           <Pressable
             key={p}
             style={[
               styles.priorityChip,
               {
-                backgroundColor: priority === p ? colors.primary : colors.card,
+                backgroundColor: watch('priority') === p ? colors.primary : colors.card,
                 borderColor: colors.border,
               },
             ]}
-            onPress={() => setPriority(p)}>
+            onPress={() => setValue('priority', p)}>
             <Text
               style={{
-                color: priority === p ? colors.primaryText : colors.text,
+                color: watch('priority') === p ? colors.primaryText : colors.text,
                 fontWeight: '600',
               }}>
               {p}
@@ -170,6 +166,16 @@ export default function AddTaskScreen() {
           </Pressable>
         ))}
       </View>
+
+      <Text style={[styles.label, { color: colors.text }]}>Reminder preference</Text>
+      <Switch
+        accessibilityLabel="Reminder preference"
+        value={watch('reminderEnabled')}
+        onValueChange={(value) => setValue('reminderEnabled', value, { shouldValidate: true })}
+      />
+      {errors.reminderEnabled?.message && (
+        <Text style={{ color: colors.danger }}>{errors.reminderEnabled.message}</Text>
+      )}
 
       {/* Camera / Photo section — device feature */}
       <Text style={[styles.label, { color: colors.text }]}>Photo (optional)</Text>
@@ -211,7 +217,7 @@ export default function AddTaskScreen() {
             opacity: pressed ? 0.8 : 1,
           },
         ]}
-        onPress={handleSave}
+        onPress={() => void handleSubmit(handleSave)()}
         disabled={submitting}>
         {submitting ? (
           <ActivityIndicator color={colors.primaryText} />
