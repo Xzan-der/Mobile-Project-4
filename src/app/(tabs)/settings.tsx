@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import {
   Alert,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -14,7 +15,7 @@ import {
 
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
-import { SettingsForm, settingsSchema } from "../../schemas/settingsSchema";
+import { settingsSchema, type SettingsForm } from "../../schemas/settingsSchema";
 
 const NOTIFICATIONS_KEY = "task-manager:notifications";
 
@@ -22,12 +23,13 @@ export default function SettingsScreen() {
   const { session, signOut } = useAuth();
   const { theme, setTheme, colors } = useTheme();
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
+  const [status, setStatus] = useState("");
 
   const {
     control,
     handleSubmit,
-    reset,
-    formState: { errors, isValid, isSubmitting },
+    resetField,
+    formState: { errors, isSubmitting },
   } = useForm<SettingsForm>({
     resolver: zodResolver(settingsSchema),
     mode: "onChange",
@@ -40,59 +42,79 @@ export default function SettingsScreen() {
   useEffect(() => {
     let active = true;
 
-    AsyncStorage.getItem(NOTIFICATIONS_KEY)
-      .then((saved) => {
+    async function loadNotificationPreference() {
+      try {
+        const saved = await AsyncStorage.getItem(NOTIFICATIONS_KEY);
         if (active) {
-          reset({ theme, notificationsEnabled: saved === "true" });
+          resetField("notificationsEnabled", {
+            defaultValue: saved === "true",
+          });
         }
-      })
-      .catch(() => {
+      } catch {
         if (active) {
-          Alert.alert("Could not load saved preferences");
+          setStatus("Could not load the saved notification preference.");
         }
-      })
-      .finally(() => {
+      } finally {
         if (active) {
           setPreferencesLoaded(true);
         }
-      });
+      }
+    }
+
+    void loadNotificationPreference();
 
     return () => {
       active = false;
     };
-  }, [reset, theme]);
+  }, [resetField]);
 
   const onSubmit = async (data: SettingsForm) => {
+    setStatus("");
+
     try {
       await AsyncStorage.setItem(
         NOTIFICATIONS_KEY,
         String(data.notificationsEnabled)
       );
-      await setTheme(data.theme);
-      Alert.alert(
-        "Settings saved",
-        "Your settings were saved on this device."
-      );
+      setStatus("Settings saved.");
     } catch {
-      Alert.alert("Could not save settings", "Please try again.");
+      setStatus("Could not save the notification preference. Please try again.");
+    }
+  };
+
+  const performSignOut = async () => {
+    try {
+      await signOut();
+    } catch {
+      setStatus("Could not sign out. Please try again.");
     }
   };
 
   const handleSignOut = () => {
+    if (Platform.OS === "web") {
+      if (window.confirm("Are you sure you want to sign out?")) {
+        void performSignOut();
+      }
+      return;
+    }
+
     Alert.alert("Sign Out", "Are you sure you want to sign out?", [
       { text: "Cancel", style: "cancel" },
       {
         text: "Sign Out",
         style: "destructive",
-        onPress: async () => {
-          await signOut();
-          // Stack.Protected will switch to sign-in automatically
+        onPress: () => {
+          void performSignOut();
         },
       },
     ]);
   };
 
-  const isSaveDisabled = !preferencesLoaded || !isValid || isSubmitting;
+  const isSaveDisabled = !preferencesLoaded || isSubmitting;
+  const cardColors = {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+  };
 
   return (
     <ScrollView
@@ -101,145 +123,139 @@ export default function SettingsScreen() {
     >
       <Text style={[styles.title, { color: colors.text }]}>Settings</Text>
 
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
+      <View style={[styles.card, cardColors]}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           Account
         </Text>
-        <Text
-          style={[
-            styles.email,
-            { color: colors.textSecondary ?? colors.text },
-          ]}
-        >
+        <Text style={[styles.email, { color: colors.textSecondary }]}>
           {session?.user.email ?? "—"}
         </Text>
       </View>
 
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
+      <View style={[styles.card, cardColors]}>
         <Text style={[styles.sectionTitle, { color: colors.text }]}>
           Appearance
         </Text>
+
         <Controller
           control={control}
           name="theme"
-          render={({ field: { onChange, value } }) => (
+          render={({ field: { onChange } }) => (
             <View style={styles.themeRow}>
-              {(["light", "dark"] as const).map((option) => (
-                <Pressable
-                  key={option}
-                  onPress={() => onChange(option)}
-                  style={[
-                    styles.themeChip,
-                    {
-                      backgroundColor:
-                        value === option ? colors.primary : colors.background,
-                      borderColor: colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={{
-                      color:
-                        value === option
-                          ? (colors.primaryText ?? "#FFFFFF")
-                          : colors.text,
-                      fontWeight: "600",
+              {(["light", "dark"] as const).map((option) => {
+                const isSelected = theme === option;
+
+                return (
+                  <Pressable
+                    key={option}
+                    accessibilityRole="button"
+                    accessibilityState={{ selected: isSelected }}
+                    onPress={() => {
+                      setStatus("");
+                      onChange(option);
+                      void setTheme(option);
                     }}
+                    style={[
+                      styles.themeChip,
+                      {
+                        backgroundColor: isSelected
+                          ? colors.primary
+                          : colors.background,
+                        borderColor: colors.border,
+                      },
+                    ]}
                   >
-                    {option === "light" ? "Light" : "Dark"}
-                  </Text>
-                </Pressable>
-              ))}
+                    <Text
+                      style={{
+                        color: isSelected ? colors.primaryText : colors.text,
+                        fontWeight: "600",
+                      }}
+                    >
+                      {option === "light" ? "Light" : "Dark"}
+                    </Text>
+                  </Pressable>
+                );
+              })}
             </View>
           )}
         />
+
         {errors.theme ? (
-          <Text style={[styles.error, { color: colors.danger ?? "#B3261E" }]}>
+          <Text style={[styles.error, { color: colors.danger }]}>
             {errors.theme.message}
           </Text>
         ) : null}
       </View>
 
-      <View
-        style={[
-          styles.card,
-          { backgroundColor: colors.card, borderColor: colors.border },
-        ]}
-      >
+      <View style={[styles.card, cardColors]}>
         <View style={styles.switchRow}>
-          <Text
-            style={[styles.sectionTitle, { color: colors.text, marginBottom: 0 }]}
-          >
+          <Text style={[styles.switchLabel, { color: colors.text }]}>
             Notification preference
           </Text>
+
           <Controller
             control={control}
             name="notificationsEnabled"
             render={({ field: { onChange, value } }) => (
               <Switch
                 accessibilityLabel="Notification preference"
-                disabled={!preferencesLoaded || isSubmitting}
+                disabled={isSaveDisabled}
                 value={value}
-                onValueChange={onChange}
+                onValueChange={(enabled) => {
+                  setStatus("");
+                  onChange(enabled);
+                }}
               />
             )}
           />
         </View>
+
         {errors.notificationsEnabled ? (
-          <Text style={[styles.error, { color: colors.danger ?? "#B3261E" }]}>
+          <Text style={[styles.error, { color: colors.danger }]}>
             {errors.notificationsEnabled.message}
           </Text>
         ) : null}
       </View>
 
       <Pressable
+        accessibilityRole="button"
         disabled={isSaveDisabled}
-        onPress={handleSubmit(onSubmit)}
+        onPress={() => {
+          void handleSubmit(onSubmit)();
+        }}
         style={({ pressed }) => [
+          styles.button,
           styles.saveButton,
-          { backgroundColor: colors.primary },
-          isSaveDisabled && {
-            backgroundColor: colors.disabled ?? "#C7C9D9",
+          {
+            backgroundColor: isSaveDisabled ? colors.disabled : colors.primary,
+            opacity: pressed ? 0.85 : 1,
           },
-          pressed && !isSaveDisabled && { opacity: 0.85 },
         ]}
       >
-        <Text
-          style={[
-            styles.saveText,
-            { color: colors.primaryText ?? "#FFFFFF" },
-          ]}
-        >
+        <Text style={[styles.buttonText, { color: colors.primaryText }]}>
           {isSubmitting ? "Saving..." : "Save Settings"}
         </Text>
       </Pressable>
 
-      <Pressable
-        style={({ pressed }) => [
-          styles.signOutButton,
-          {
-            borderColor: colors.danger ?? "#B3261E",
-            opacity: pressed ? 0.7 : 1,
-          },
-        ]}
-        onPress={handleSignOut}
-      >
+      {status ? (
         <Text
-          style={[
-            styles.signOutText,
-            { color: colors.danger ?? "#B3261E" },
-          ]}
+          accessibilityLiveRegion="polite"
+          style={[styles.status, { color: colors.text }]}
         >
+          {status}
+        </Text>
+      ) : null}
+
+      <Pressable
+        accessibilityRole="button"
+        onPress={handleSignOut}
+        style={({ pressed }) => [
+          styles.button,
+          styles.signOutButton,
+          { borderColor: colors.danger, opacity: pressed ? 0.7 : 1 },
+        ]}
+      >
+        <Text style={[styles.buttonText, { color: colors.danger }]}>
           Sign Out
         </Text>
       </Pressable>
@@ -288,34 +304,34 @@ const styles = StyleSheet.create({
   },
   switchRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
+    justifyContent: "space-between",
+  },
+  switchLabel: {
+    fontSize: 15,
+    fontWeight: "600",
   },
   error: {
     marginTop: 8,
   },
-  saveButton: {
-    marginTop: 6,
+  button: {
     height: 52,
     borderRadius: 12,
     justifyContent: "center",
     alignItems: "center",
   },
-  saveText: {
-    fontSize: 16,
-    fontWeight: "600",
+  saveButton: {
+    marginTop: 6,
   },
   signOutButton: {
     marginTop: 12,
-    height: 52,
-    borderRadius: 12,
     borderWidth: 1.5,
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "transparent",
   },
-  signOutText: {
+  buttonText: {
     fontSize: 16,
     fontWeight: "600",
+  },
+  status: {
+    marginTop: 10,
   },
 });

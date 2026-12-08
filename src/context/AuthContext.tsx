@@ -1,76 +1,118 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import type { Session } from "@supabase/supabase-js";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from "react";
 
-type Session = {
-  user: {
-    id: string;
-    email: string;
-  };
-} | null;
+import { supabase } from "../lib/supabase";
+
+type AuthResult = {
+  error: string | null;
+};
 
 type AuthContextType = {
-  session: Session;
+  session: Session | null;
   loading: boolean;
-  signIn: (email: string, password: string) => Promise<{ error: string | null }>;
-  signUp: (email: string, password: string, fullName: string) => Promise<{ error: string | null }>;
+  signIn: (email: string, password: string) => Promise<AuthResult>;
+  signUp: (
+    email: string,
+    password: string,
+    fullName: string
+  ) => Promise<AuthResult>;
   signOut: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
-const SESSION_KEY = 'studymate:session';
-
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [session, setSession] = useState<Session>(null);
+  const [session, setSession] = useState<Session | null>(null);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Restore session on launch
-    (async () => {
-      try {
-        const raw = await AsyncStorage.getItem(SESSION_KEY);
-        if (raw) {
-          setSession(JSON.parse(raw));
-        }
-      } catch (e) {
-        console.warn('Failed to restore session', e);
-      } finally {
-        setLoading(false);
-      }
-    })();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setLoading(false);
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
   }, []);
 
-  const signIn = async (email: string, password: string) => {
-    // Mock: accept any non-empty credentials
-    if (!email.trim() || !password.trim()) {
-      return { error: 'Email and password are required.' };
+  const signIn = async (
+    email: string,
+    password: string
+  ): Promise<AuthResult> => {
+    const trimmedEmail = email.trim();
+
+    if (!trimmedEmail || !password.trim()) {
+      return { error: "Enter your email and password." };
     }
-    const newSession: Session = {
-      user: { id: 'mock-user-id', email: email.trim() },
-    };
-    setSession(newSession);
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(newSession));
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: trimmedEmail,
+      password,
+    });
+
+    if (error) {
+      return { error: error.message };
+    }
+
+    if (!data.session) {
+      return { error: "Could not start a session. Please try again." };
+    }
+
     return { error: null };
   };
 
-  const signUp = async (email: string, password: string, fullName: string) => {
-    if (!email.trim() || !password.trim() || !fullName.trim()) {
-      return { error: 'All fields are required.' };
+  const signUp = async (
+    email: string,
+    password: string,
+    fullName: string
+  ): Promise<AuthResult> => {
+    const trimmedEmail = email.trim();
+    const trimmedName = fullName.trim();
+
+    if (!trimmedEmail || !password.trim() || !trimmedName) {
+      return { error: "All fields are required." };
     }
+
     if (password.length < 6) {
-      return { error: 'Password must be at least 6 characters.' };
+      return { error: "Password must be at least 6 characters." };
     }
-    const newSession: Session = {
-      user: { id: 'mock-user-id', email: email.trim() },
-    };
-    setSession(newSession);
-    await AsyncStorage.setItem(SESSION_KEY, JSON.stringify(newSession));
+
+    const { data, error } = await supabase.auth.signUp({
+      email: trimmedEmail,
+      password,
+      options: {
+        data: { full_name: trimmedName },
+      },
+    });
+
+    if (error) {
+      return { error: error.message };
+    }
+
+    if (!data.session) {
+      return {
+        error: "Check your email for the confirmation link, then sign in.",
+      };
+    }
+
     return { error: null };
   };
 
-  const signOut = async () => {
-    setSession(null);
-    await AsyncStorage.removeItem(SESSION_KEY);
+  const signOut = async (): Promise<void> => {
+    const { error } = await supabase.auth.signOut();
+
+    if (error) {
+      throw error;
+    }
   };
 
   return (
@@ -81,9 +123,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 }
 
 export function useAuth() {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used within AuthProvider');
+  const context = useContext(AuthContext);
+
+  if (!context) {
+    throw new Error("useAuth must be used within AuthProvider");
   }
-  return ctx;
+
+  return context;
 }
