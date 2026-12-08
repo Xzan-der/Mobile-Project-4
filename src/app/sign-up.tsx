@@ -1,173 +1,204 @@
-import { useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, ScrollView, } from 'react-native';
-import { Link, router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Link } from "expo-router";
+import { useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+} from "react-native";
 
-import { useAuth } from '@/context/AuthContext';
-import { useTheme } from '@/context/ThemeContext';
+import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 
 export default function SignUpScreen() {
   const { signUp } = useAuth();
   const { colors } = useTheme();
-  const [fullName, setFullName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [message, setMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  const handleSignUp = async () => {
-    setSubmitting(true);
-    const { error } = await signUp(email, password, fullName);
-    setSubmitting(false);
-    if (error) {
-      Alert.alert('Sign Up Failed', error);
+  const handleCreateAccount = async () => {
+    if (submitting) return;
+
+    setMessage("");
+
+    if (!fullName.trim() || !email.trim() || !password.trim()) {
+      setMessage("Enter your full name, email, and password.");
+      return;
     }
-    // On success Stack.Protected shows tabs
+
+    if (password.length < 6) {
+      setMessage("Your password must be at least 6 characters.");
+      return;
+    }
+
+    setSubmitting(true);
+
+    try {
+      const { error } = await signUp(email.trim(), password, fullName.trim());
+
+      if (error) {
+        setMessage(error);
+      }
+      // If Supabase returns a session, Stack.Protected opens Tasks.
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not create your account. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
+  const inputColors = {
+    backgroundColor: colors.card,
+    borderColor: colors.border,
+    color: colors.text,
+  };
+
+  const isConfirmationMessage = message.startsWith("Check your email");
+
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={{ flex: 1 }}>
-        <ScrollView contentContainerStyle={styles.inner} keyboardShouldPersistTaps="handled">
-          <Text style={[styles.title, { color: colors.text }]}>Create Account</Text>
-          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-            Start organizing your study tasks
-          </Text>
+    <ScrollView
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
+    >
+      <Text style={[styles.title, { color: colors.text }]}>
+        Create Account
+      </Text>
+      <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+        Start organizing your study tasks
+      </Text>
 
-          <View style={styles.form}>
-            <Text style={[styles.label, { color: colors.text }]}>Full Name</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  color: colors.text,
-                },
-              ]}
-              placeholder="Jane Student"
-              placeholderTextColor={colors.textSecondary}
-              value={fullName}
-              onChangeText={setFullName}
-              autoComplete="name"
-            />
+      <Text style={[styles.label, { color: colors.text }]}>Full Name</Text>
+      <TextInput
+        accessibilityLabel="Full Name"
+        autoComplete="name"
+        editable={!submitting}
+        onChangeText={setFullName}
+        style={[styles.input, inputColors]}
+        value={fullName}
+      />
 
-            <Text style={[styles.label, { color: colors.text }]}>Email</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  color: colors.text,
-                },
-              ]}
-              placeholder="you@school.edu"
-              placeholderTextColor={colors.textSecondary}
-              value={email}
-              onChangeText={setEmail}
-              autoCapitalize="none"
-              keyboardType="email-address"
-              autoComplete="email"
-            />
+      <Text style={[styles.label, { color: colors.text }]}>Email</Text>
+      <TextInput
+        accessibilityLabel="Email"
+        autoCapitalize="none"
+        autoComplete="email"
+        autoCorrect={false}
+        editable={!submitting}
+        keyboardType="email-address"
+        onChangeText={setEmail}
+        style={[styles.input, inputColors]}
+        value={email}
+      />
 
-            <Text style={[styles.label, { color: colors.text }]}>Password</Text>
-            <TextInput
-              style={[
-                styles.input,
-                {
-                  backgroundColor: colors.card,
-                  borderColor: colors.border,
-                  color: colors.text,
-                },
-              ]}
-              placeholder="At least 6 characters"
-              placeholderTextColor={colors.textSecondary}
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry
-              autoComplete="new-password"
-            />
+      <Text style={[styles.label, { color: colors.text }]}>Password</Text>
+      <TextInput
+        accessibilityLabel="Password"
+        autoCapitalize="none"
+        autoComplete="new-password"
+        editable={!submitting}
+        onChangeText={setPassword}
+        onSubmitEditing={() => {
+          void handleCreateAccount();
+        }}
+        returnKeyType="go"
+        secureTextEntry
+        style={[styles.input, inputColors]}
+        value={password}
+      />
 
-            <Pressable
-              style={({ pressed }) => [
-                styles.primaryButton,
-                { backgroundColor: colors.primary, opacity: pressed || submitting ? 0.7 : 1 },
-              ]}
-              onPress={handleSignUp}
-              disabled={submitting}>
-              {submitting ? (
-                <ActivityIndicator color={colors.primaryText} />
-              ) : (
-                <Text style={[styles.primaryButtonText, { color: colors.primaryText }]}>
-                  Create Account
-                </Text>
-              )}
-            </Pressable>
-          </View>
+      {message ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          style={[
+            styles.message,
+            { color: isConfirmationMessage ? colors.text : colors.danger },
+          ]}
+        >
+          {message}
+        </Text>
+      ) : null}
 
-          <View style={styles.footer}>
-            <Text style={{ color: colors.textSecondary }}>Already have an account? </Text>
-            <Link href="/sign-in" asChild>
-              <Pressable>
-                <Text style={{ color: colors.primary, fontWeight: '600' }}>Sign In</Text>
-              </Pressable>
-            </Link>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      <Pressable
+        accessibilityRole="button"
+        disabled={submitting}
+        onPress={() => {
+          void handleCreateAccount();
+        }}
+        style={[
+          styles.button,
+          { backgroundColor: submitting ? colors.disabled : colors.primary },
+        ]}
+      >
+        <Text style={[styles.buttonText, { color: colors.primaryText }]}>
+          {submitting ? "Creating account..." : "Create Account"}
+        </Text>
+      </Pressable>
+
+      <Text style={[styles.footer, { color: colors.textSecondary }]}>
+        Already have an account?{" "}
+        <Link href="/sign-in" style={{ color: colors.primary }}>
+          Sign In
+        </Link>
+      </Text>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  inner: {
+  content: {
     flexGrow: 1,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
-    paddingVertical: 24,
+    justifyContent: "center",
+    padding: 24,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '700',
-    marginBottom: 8,
+    fontSize: 30,
+    fontWeight: "700",
   },
   subtitle: {
     fontSize: 16,
-    marginBottom: 32,
-  },
-  form: {
-    gap: 14,
+    marginTop: 8,
+    marginBottom: 28,
   },
   label: {
-    fontSize: 15,
-    fontWeight: '600',
+    fontSize: 16,
+    fontWeight: "600",
+    marginBottom: 8,
   },
   input: {
-    height: 48,
     borderWidth: 1,
-    borderRadius: 10,
-    paddingHorizontal: 14,
-    fontSize: 16,
-  },
-  primaryButton: {
-    height: 52,
     borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 12,
-  },
-  primaryButtonText: {
+    minHeight: 50,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 16,
     fontSize: 16,
-    fontWeight: '600',
+  },
+  message: {
+    fontSize: 15,
+    marginBottom: 14,
+  },
+  button: {
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 12,
+    minHeight: 52,
+  },
+  buttonText: {
+    fontSize: 16,
+    fontWeight: "700",
   },
   footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
     marginTop: 24,
+    textAlign: "center",
   },
 });

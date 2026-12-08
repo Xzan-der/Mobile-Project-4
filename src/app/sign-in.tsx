@@ -1,153 +1,227 @@
-import { useState } from 'react';
-import { View, Text, TextInput, Pressable, StyleSheet, KeyboardAvoidingView, Platform, ActivityIndicator, Alert, } from 'react-native';
-import { Link, router } from 'expo-router';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Link } from "expo-router";
+import { useState } from "react";
+import {
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 
-import { useAuth } from '@/context/AuthContext';
-import { useTheme } from '@/context/ThemeContext';
+import { useAuth } from "../context/AuthContext";
+import { useTheme } from "../context/ThemeContext";
 
 export default function SignInScreen() {
   const { signIn } = useAuth();
   const { colors } = useTheme();
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [errorMessage, setErrorMessage] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   const handleSignIn = async () => {
+    if (submitting) return;
+
+    setErrorMessage("");
+
+    if (!email.trim() || !password.trim()) {
+      setErrorMessage("Enter your email and password.");
+      return;
+    }
+
     setSubmitting(true);
-    const { error } = await signIn(email, password);
-    setSubmitting(false);
-    if (error) {
-      Alert.alert('Sign In Failed', error);
-    } else {
-      // Stack.Protected will automatically show tabs
+
+    try {
+      const { error } = await signIn(email.trim(), password);
+      if (error) {
+        setErrorMessage(error);
+      }
+      // Stack.Protected shows the Tasks screen when a session is available.
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Could not sign in. Please try again."
+      );
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        style={styles.inner}>
-        <Text style={[styles.title, { color: colors.text }]}>Sign In</Text>
-        <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
-          Welcome back to StudyMate
-        </Text>
+  const inputColors = {
+    backgroundColor: colors.background,
+    borderColor: colors.border,
+    color: colors.text,
+  };
 
-        <View style={styles.form}>
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : undefined}
+      style={[styles.screen, { backgroundColor: colors.background }]}
+    >
+      <ScrollView
+        contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+      >
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.card, borderColor: colors.border },
+          ]}
+        >
+          <Text style={[styles.title, { color: colors.text }]}>StudyMate</Text>
+          <Text style={[styles.subtitle, { color: colors.textSecondary }]}>
+            Sign in to see your tasks.
+          </Text>
+
           <Text style={[styles.label, { color: colors.text }]}>Email</Text>
           <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                color: colors.text,
-              },
-            ]}
-            placeholder="you@school.edu"
-            placeholderTextColor={colors.textSecondary}
-            value={email}
-            onChangeText={setEmail}
+            accessibilityLabel="Email"
             autoCapitalize="none"
-            keyboardType="email-address"
             autoComplete="email"
+            autoCorrect={false}
+            editable={!submitting}
+            keyboardType="email-address"
+            onChangeText={setEmail}
+            placeholder="Enter your email"
+            placeholderTextColor={colors.textSecondary}
+            style={[styles.input, inputColors]}
+            value={email}
           />
 
           <Text style={[styles.label, { color: colors.text }]}>Password</Text>
           <TextInput
-            style={[
-              styles.input,
-              {
-                backgroundColor: colors.card,
-                borderColor: colors.border,
-                color: colors.text,
-              },
-            ]}
-            placeholder="••••••••"
-            placeholderTextColor={colors.textSecondary}
-            value={password}
+            accessibilityLabel="Password"
+            autoCapitalize="none"
+            autoComplete="current-password"
+            autoCorrect={false}
+            editable={!submitting}
             onChangeText={setPassword}
+            onSubmitEditing={() => {
+              void handleSignIn();
+            }}
+            placeholder="Enter your password"
+            placeholderTextColor={colors.textSecondary}
+            returnKeyType="go"
             secureTextEntry
-            autoComplete="password"
+            style={[styles.input, inputColors]}
+            value={password}
           />
 
+          {errorMessage ? (
+            <Text
+              accessibilityLiveRegion="polite"
+              style={[styles.error, { color: colors.danger }]}
+            >
+              {errorMessage}
+            </Text>
+          ) : null}
+
           <Pressable
+            accessibilityRole="button"
+            disabled={submitting}
+            onPress={() => {
+              void handleSignIn();
+            }}
             style={({ pressed }) => [
-              styles.primaryButton,
-              { backgroundColor: colors.primary, opacity: pressed || submitting ? 0.7 : 1 },
+              styles.button,
+              {
+                backgroundColor: submitting ? colors.disabled : colors.primary,
+                opacity: pressed ? 0.85 : 1,
+              },
             ]}
-            onPress={handleSignIn}
-            disabled={submitting}>
+          >
             {submitting ? (
               <ActivityIndicator color={colors.primaryText} />
             ) : (
-              <Text style={[styles.primaryButtonText, { color: colors.primaryText }]}>
+              <Text style={[styles.buttonText, { color: colors.primaryText }]}>
                 Sign In
               </Text>
             )}
           </Pressable>
-        </View>
 
-        <View style={styles.footer}>
-          <Text style={{ color: colors.textSecondary }}>Don't have an account? </Text>
-          <Link href="/sign-up" asChild>
-            <Pressable>
-              <Text style={{ color: colors.primary, fontWeight: '600' }}>Sign Up</Text>
-            </Pressable>
-          </Link>
+          <View style={styles.footer}>
+            <Text style={{ color: colors.textSecondary }}>
+              Need an account?
+            </Text>
+            <Link
+              href="/sign-up"
+              style={[styles.link, { color: colors.primary }]}
+            >
+              Create an account
+            </Link>
+          </View>
         </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
+  screen: {
     flex: 1,
   },
-  inner: {
-    flex: 1,
-    paddingHorizontal: 20,
-    justifyContent: 'center',
+  content: {
+    flexGrow: 1,
+    justifyContent: "center",
+    padding: 20,
+  },
+  card: {
+    borderRadius: 16,
+    borderWidth: 1,
+    padding: 20,
   },
   title: {
-    fontSize: 28,
-    fontWeight: '700',
-    marginBottom: 8,
+    fontSize: 30,
+    fontWeight: "700",
   },
   subtitle: {
     fontSize: 16,
-    marginBottom: 32,
-  },
-  form: {
-    gap: 14,
+    marginTop: 6,
+    marginBottom: 24,
   },
   label: {
     fontSize: 15,
-    fontWeight: '600',
+    fontWeight: "600",
+    marginBottom: 6,
   },
   input: {
-    height: 48,
+    minHeight: 48,
     borderWidth: 1,
     borderRadius: 10,
-    paddingHorizontal: 14,
     fontSize: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 16,
   },
-  primaryButton: {
-    height: 52,
-    borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 12,
+  error: {
+    fontSize: 14,
+    marginBottom: 12,
   },
-  primaryButtonText: {
+  button: {
+    minHeight: 48,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 10,
+    paddingHorizontal: 16,
+  },
+  buttonText: {
     fontSize: 16,
-    fontWeight: '600',
+    fontWeight: "700",
   },
   footer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    marginTop: 24,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 18,
+  },
+  link: {
+    fontWeight: "700",
   },
 });
