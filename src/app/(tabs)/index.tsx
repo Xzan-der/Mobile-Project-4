@@ -2,7 +2,6 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   RefreshControl,
@@ -18,40 +17,58 @@ import { supabase } from "../../lib/supabase";
 type Task = {
   id: string;
   title: string;
-  description: string;
   priority: "Low" | "Medium" | "High";
   status: "Pending" | "In Progress" | "Completed";
   due_date: string | null;
 };
 
-function PriorityBadge({ priority }: { priority: Task["priority"] }) {
-  const { colors } = useTheme();
-  const accentColor =
-    priority === "High"
-      ? colors.danger
-      : priority === "Medium"
-      ? colors.warning
-      : colors.success;
-
-  return (
-    <View style={[styles.badge, { backgroundColor: `${accentColor}22` }]}>
-      <Text style={[styles.badgeText, { color: accentColor }]}>{priority}</Text>
-    </View>
-  );
-}
+const FILTERS = ["All", "Pending", "Completed"] as const;
+type Filter = (typeof FILTERS)[number];
 
 function TaskCard({ task }: { task: Task }) {
   const { colors } = useTheme();
-  const due = task.due_date
-    ? new Date(`${task.due_date}T12:00:00`).toLocaleDateString(undefined, {
+
+  const priorityColors = {
+    Low: colors.success,
+    Medium: colors.warning,
+    High: colors.danger,
+  };
+  const priorityColor = priorityColors[task.priority];
+
+  const due = task.due_date ? new Date(`${task.due_date}T12:00:00`) : null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const tomorrow = new Date(today);
+  tomorrow.setDate(tomorrow.getDate() + 1);
+
+  let dueLabel = due
+    ? due.toLocaleDateString(undefined, {
         month: "short",
         day: "numeric",
         year: "numeric",
       })
     : "No due date";
 
+  let dueColor: string = colors.textSecondary;
+
+  if (due && task.status !== "Completed") {
+    if (due < today) {
+      dueLabel = `Overdue · ${dueLabel}`;
+      dueColor = colors.danger;
+    } else if (due.toDateString() === today.toDateString()) {
+      dueLabel = "Due today";
+      dueColor = colors.warning;
+    } else if (due.toDateString() === tomorrow.toDateString()) {
+      dueLabel = "Due tomorrow";
+    }
+  }
+
   return (
     <Pressable
+      accessibilityRole="button"
+      onPress={() =>
+        router.push({ pathname: "/task/[id]", params: { id: task.id } })
+      }
       style={({ pressed }) => [
         styles.card,
         {
@@ -60,29 +77,28 @@ function TaskCard({ task }: { task: Task }) {
           opacity: pressed ? 0.85 : 1,
         },
       ]}
-      onPress={() => router.push(`/task/${task.id}`)}
     >
-      <View style={styles.cardHeader}>
-        <Text
-          style={[styles.cardTitle, { color: colors.text }]}
-          numberOfLines={1}
-        >
+      <View style={styles.row}>
+        <Text style={[styles.cardTitle, { color: colors.text }]}>
           {task.title}
         </Text>
-        <PriorityBadge priority={task.priority} />
+
+        <View style={[styles.badge, { backgroundColor: `${priorityColor}22` }]}>
+          <Text style={[styles.badgeText, { color: priorityColor }]}>
+            {task.priority}
+          </Text>
+        </View>
       </View>
+
+      <Text style={[styles.taskMeta, { color: dueColor }]}>{dueLabel}</Text>
+
       <Text
         style={[
-          styles.cardDue,
-          { color: colors.textSecondary ?? colors.subtext },
-        ]}
-      >
-        {due}
-      </Text>
-      <Text
-        style={[
-          styles.cardStatus,
-          { color: colors.textSecondary ?? colors.subtext },
+          styles.taskMeta,
+          {
+            color:
+              task.status === "Completed" ? colors.success : colors.textSecondary,
+          },
         ]}
       >
         {task.status}
@@ -94,22 +110,28 @@ function TaskCard({ task }: { task: Task }) {
 export default function TaskListScreen() {
   const { colors } = useTheme();
   const { session } = useAuth();
+
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [filter, setFilter] = useState<Filter>("All");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState(false);
 
   const loadTasks = useCallback(async () => {
+    setLoadError(false);
+
     try {
       const { data, error } = await supabase
         .from("tasks")
-        .select("id,title,description,priority,status,due_date")
+        .select("id,title,priority,status,due_date")
         .order("due_date", { ascending: true, nullsFirst: false })
         .order("created_at", { ascending: false });
 
       if (error) throw error;
+
       setTasks(data ?? []);
     } catch {
-      Alert.alert("Could not load tasks", "Pull down to try again.");
+      setLoadError(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -118,12 +140,25 @@ export default function TaskListScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      setLoading(true);
-      loadTasks();
+      void loadTasks();
     }, [loadTasks])
   );
 
-  if (loading && !refreshing) {
+  const completedCount = tasks.filter(
+    (task) => task.status === "Completed"
+  ).length;
+  const progress = tasks.length
+    ? Math.round((completedCount / tasks.length) * 100)
+    : 0;
+  const visibleTasks =
+    filter === "All" ? tasks : tasks.filter((task) => task.status === filter);
+
+  function refreshTasks() {
+    setRefreshing(true);
+    void loadTasks();
+  }
+
+  if (loading) {
     return (
       <View style={[styles.center, { backgroundColor: colors.background }]}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -132,123 +167,225 @@ export default function TaskListScreen() {
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
-      <FlatList
-        data={tasks}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={[
-          styles.list,
-          tasks.length === 0 && styles.emptyListContent,
-        ]}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              loadTasks();
-            }}
-            tintColor={colors.primary}
-          />
-        }
-        ListHeaderComponent={
-          <Text
-            style={[
-              styles.greeting,
-              { color: colors.textSecondary ?? colors.subtext },
-            ]}
-          >
+    <FlatList
+      style={{ backgroundColor: colors.background }}
+      contentContainerStyle={styles.list}
+      data={visibleTasks}
+      keyExtractor={(task) => task.id}
+      renderItem={({ item }) => <TaskCard task={item} />}
+      ItemSeparatorComponent={() => <View style={styles.separator} />}
+      refreshControl={
+        <RefreshControl
+          refreshing={refreshing}
+          onRefresh={refreshTasks}
+          tintColor={colors.primary}
+        />
+      }
+      ListHeaderComponent={
+        <View style={styles.header}>
+          <Text style={[styles.greeting, { color: colors.text }]}>
             Hi {session?.user.email?.split("@")[0] ?? "Student"}
           </Text>
-        }
-        ListEmptyComponent={
+
+          <View
+            style={[
+              styles.card,
+              { backgroundColor: colors.card, borderColor: colors.border },
+            ]}
+          >
+            <View style={styles.row}>
+              <Text style={[styles.cardTitle, { color: colors.text }]}>
+                Task progress
+              </Text>
+              <Text style={[styles.badgeText, { color: colors.primary }]}>
+                {progress}%
+              </Text>
+            </View>
+
+            <Text style={[styles.taskMeta, { color: colors.textSecondary }]}>
+              {completedCount} of {tasks.length} tasks completed
+            </Text>
+
+            <View
+              accessibilityRole="progressbar"
+              accessibilityLabel="Task completion"
+              accessibilityValue={{ min: 0, max: 100, now: progress }}
+              style={[styles.progressTrack, { backgroundColor: colors.border }]}
+            >
+              <View
+                style={[
+                  styles.progressFill,
+                  { width: `${progress}%`, backgroundColor: colors.primary },
+                ]}
+              />
+            </View>
+          </View>
+
+          <View style={styles.filters}>
+            {FILTERS.map((option) => {
+              const selected = filter === option;
+
+              return (
+                <Pressable
+                  key={option}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected }}
+                  onPress={() => setFilter(option)}
+                  style={[
+                    styles.filter,
+                    {
+                      backgroundColor: selected ? colors.primary : colors.card,
+                      borderColor: selected ? colors.primary : colors.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.badgeText,
+                      { color: selected ? colors.primaryText : colors.text },
+                    ]}
+                  >
+                    {option}
+                  </Text>
+                </Pressable>
+              );
+            })}
+          </View>
+
+          {loadError && (
+            <View style={styles.row}>
+              <Text style={[styles.cardTitle, { color: colors.danger }]}>
+                Could not load tasks.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                disabled={refreshing}
+                onPress={refreshTasks}
+                style={styles.retry}
+              >
+                <Text style={{ color: colors.primary }}>Try again</Text>
+              </Pressable>
+            </View>
+          )}
+        </View>
+      }
+      ListEmptyComponent={
+        loadError ? undefined : (
           <View style={styles.empty}>
             <Text style={[styles.emptyTitle, { color: colors.text }]}>
-              No tasks yet
+              {tasks.length === 0
+                ? "No tasks yet"
+                : `No ${filter.toLowerCase()} tasks`}
             </Text>
-            <Text
-              style={[
-                styles.emptyMessage,
-                { color: colors.subtext ?? colors.textSecondary },
-              ]}
-            >
-              Add your first task from the Add tab.
-            </Text>
+
+            {tasks.length === 0 && (
+              <Pressable
+                accessibilityRole="button"
+                onPress={() => router.navigate("/(tabs)/add")}
+                style={[styles.addButton, { backgroundColor: colors.primary }]}
+              >
+                <Text style={[styles.buttonText, { color: colors.primaryText }]}>
+                  Add your first task
+                </Text>
+              </Pressable>
+            )}
           </View>
-        }
-        renderItem={({ item }) => <TaskCard task={item} />}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
-      />
-    </View>
+        )
+      }
+    />
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
   center: {
     flex: 1,
-    justifyContent: "center",
     alignItems: "center",
+    justifyContent: "center",
   },
   list: {
+    flexGrow: 1,
     padding: 20,
     paddingBottom: 40,
   },
-  emptyListContent: {
-    flexGrow: 1,
-  },
-  greeting: {
-    fontSize: 15,
+  header: {
+    gap: 16,
     marginBottom: 16,
   },
-  empty: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingVertical: 40,
-    gap: 6,
-  },
-  emptyTitle: {
-    fontSize: 24,
-    fontWeight: "bold",
-  },
-  emptyMessage: {
-    fontSize: 16,
-    textAlign: "center",
+  greeting: {
+    fontSize: 20,
+    fontWeight: "700",
   },
   card: {
-    borderRadius: 14,
     borderWidth: 1,
+    borderRadius: 14,
     padding: 16,
   },
-  cardHeader: {
+  row: {
     flexDirection: "row",
-    justifyContent: "space-between",
     alignItems: "center",
+    justifyContent: "space-between",
     gap: 8,
   },
   cardTitle: {
+    flex: 1,
     fontSize: 16,
     fontWeight: "600",
-    flex: 1,
   },
-  cardDue: {
+  taskMeta: {
     fontSize: 13,
     marginTop: 6,
   },
-  cardStatus: {
-    fontSize: 13,
-    marginTop: 2,
-  },
   badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
     borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
   },
   badgeText: {
-    fontSize: 12,
+    fontSize: 13,
     fontWeight: "600",
+  },
+  progressTrack: {
+    height: 8,
+    borderRadius: 4,
+    marginTop: 12,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: 8,
+    borderRadius: 4,
+  },
+  filters: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  filter: {
+    minHeight: 44,
+    justifyContent: "center",
+    borderWidth: 1,
+    borderRadius: 22,
+    paddingHorizontal: 14,
+  },
+  retry: {
+    paddingVertical: 10,
+  },
+  empty: {
+    alignItems: "center",
+    paddingVertical: 36,
+    gap: 14,
+  },
+  emptyTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+  },
+  addButton: {
+    minHeight: 44,
+    justifyContent: "center",
+    paddingHorizontal: 16,
+    borderRadius: 10,
+  },
+  buttonText: {
+    fontWeight: "700",
   },
   separator: {
     height: 12,
